@@ -1,0 +1,11 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SO-101 · Phòng mô phỏng</title><link rel="stylesheet" href="style.css"><link rel="icon" href="data:,">
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+<header><strong><b>◈</b> SO-101</strong><span>Phòng mô phỏng</span><button id="connect" disabled>Chọn cổng COM</button></header>
+<main><section><div id="view"></div><label id="mode">Đang tải mô hình…</label>
+<nav><button id="home">Phối cảnh</button><button id="side">Nhìn ngang</button><button id="top">Từ trên</button></nav>
+<footer>Kéo để xoay · Cuộn để thu phóng</footer></section>
+<aside><div class="row"><h2>Góc khớp</h2><button id="reset">Về 0°</button></div>
+<div id="joints"></div><details><summary>Hiệu chuẩn COM</summary><p>Đặt mốc encoder ứng với 0° và đảo chiều nếu cần. Mặc định 2048 là giả định. Các thay đổi chỉ áp dụng trong phiên này.</p><div id="cal"></div><button id="capture">Lấy mẫu hiện tại làm 0°</button></details>
+<p id="status" role="status">Chỉ đọc từ tay thật · STS3215 · 1 Mbps</p></aside></main>
+<script type="module" src="app.mjs"></script></html>

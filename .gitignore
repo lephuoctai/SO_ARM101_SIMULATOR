@@ -1,0 +1,12 @@
+.scratch/
+node_modules/
+project.json
+PLAN.md
+revision.txt
+test-results/
+.env*
+*.log
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
