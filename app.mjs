@@ -91,15 +91,67 @@ async function init(){
   }
   z.onchange=d.onchange=()=>{z.value=Math.max(0,Math.min(4095,Math.round(+z.value)));if(frame)apply()}
   set(0)
-  return {set,n,s,z,d,out:cal.querySelector('output')}
+  return {set,n,s,z,d,min,max,out:cal.querySelector('output')}
  })
+ let armed=false,pendingCommand=null,epoch=0,busy=false
+ const buttons=[...document.querySelectorAll('[data-action]')]
+ names.forEach((name,i)=>$('axis').add(new Option('ID '+(i+1)+' · '+name,i)))
+ function refresh(){
+  $('drive').hidden=!frame
+  $('drive').classList.toggle('active',armed)
+  $('panel').hidden=!armed
+  $('unlock').textContent=armed?'Khóa gửi lệnh':'Mở khóa điều khiển tay thật'
+  $('unlock').disabled=busy&&!armed
+  $('axis').disabled=busy
+  for(const b of buttons)b.disabled=!armed||busy
+  for(const r of rows)r.z.disabled=r.d.disabled=armed||busy
+  $('capture').disabled=!frame||armed||busy
+ }
+ function disarm(msg){
+  epoch++
+  armed=false
+  if(pendingCommand){pendingCommand=null;busy=false}
+  $('result').textContent=msg
+  refresh()
+ }
+ $('unlock').onclick=()=>{
+   if(armed)return disarm('Đã khóa lệnh mới. Kiểm tra torque trên tay thật.')
+  if(!frame||busy||!session||session.signal.aborted)return
+  if(!confirm('Tay thật có thể chuyển động. Đã kiểm tra ID, mốc 0°, chiều quay, khoảng trống và có thể ngắt nguồn khi cần?'))return
+  armed=true
+  $('result').textContent='Chọn đúng ID trước khi gửi.'
+  refresh()
+ }
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)disarm('Đã khóa khi ẩn trang.')})
+ window.addEventListener('pagehide',()=>disarm('Đã khóa.'))
+ for(const b of buttons){
+  b.onkeydown=e=>{if(e.repeat)e.preventDefault()}
+  b.onclick=()=>{
+   if(!armed||busy||!frame||document.hidden)return
+   const i=+$('axis').value,id=i+1,action=b.dataset.action
+   const {min,max,z,d}=rows[i],stamp=epoch
+   if(['release','hold'].includes(action)&&!confirm('ID '+id+' · '+names[i]+' — '+b.textContent+'? Đỡ tay để tránh rơi hoặc giật.'))return
+   const expires=performance.now()+600
+   busy=true
+   $('result').textContent='Đang kiểm tra ID '+id+'…'
+   pendingCommand={id,action,min,max,zero:+z.value,sign:d.checked?-1:1,
+    valid:()=>armed&&stamp===epoch&&!document.hidden&&!session?.signal.aborted&&performance.now()<expires,
+    done(msg,failed){
+     busy=false
+     const info='ID '+id+' · '+msg
+     if(failed||stamp!==epoch)disarm('Đã khóa. '+info)
+     else{$('result').textContent=info;refresh()}
+    }}
+   refresh()
+  }
+ }
  function apply(){
   const clipped=[]
   rows.forEach(({set,z,d,out},i)=>{
    out.value=frame[i]
    if(set(angle(frame[i],+z.value,d.checked?-1:1)))clipped.push(i+1)
   })
-  $('status').textContent='Chỉ đọc · '+last.toFixed(0)+' ms / 6 ID · '+(clipped.length?'Chạm giới hạn URDF tại ID '+clipped.join(', '):'Kiểm tra mốc và chiều quay trước khi so khớp.')
+  $('status').textContent=(armed?'Điều khiển':'Chỉ đọc')+' · '+last.toFixed(0)+' ms / 6 ID · '+(clipped.length?'Chạm giới hạn URDF tại ID '+clipped.join(', '):'Kiểm tra mốc và chiều quay trước khi so khớp.')
   draw()
  }
  $('capture').disabled=true
@@ -116,7 +168,7 @@ async function init(){
  if(!navigator.serial){$('status').textContent='Mở bằng Chrome hoặc Edge trên máy tính để chọn COM.';return}
  btn.disabled=false
  btn.onclick=async()=>{
-  if(session){session.abort();btn.disabled=true;return}
+  if(session){disarm('Đang ngắt COM');session.abort();btn.disabled=true;return}
   btn.disabled=true
   let port
   try{port=await navigator.serial.requestPort()}
@@ -128,15 +180,15 @@ async function init(){
    await mirror(port,session.signal,(values,ms)=>{
     frame=values;last=ms
     $('mode').textContent='Trực tiếp · COM'
-    $('capture').disabled=false
+    if($('drive').hidden)refresh()
     apply()
-   })
-  }catch(e){$('status').textContent='Dừng đọc · '+e.message}
+   },()=>{const cmd=pendingCommand;pendingCommand=null;return cmd})
+  }catch(e){$('status').textContent='Dừng COM · '+e.message}
   finally{
-   if(session.signal.aborted)$('status').textContent='Đã ngắt COM.'
-   if(frame)$('status').textContent+=' Đang giữ tư thế cuối.'
+   if(session.signal.aborted)$('status').textContent='Đã ngắt COM. Kiểm tra tay thật và torque.'
+   if(frame)$('status').textContent+=' Mô hình hiển thị mẫu cuối, không còn đồng bộ.'
    frame=null;session=null;lock(false);btn.disabled=false
-   $('capture').disabled=true
+   busy=false;disarm('')
    rows.forEach(r=>r.out.value='—')
   }
  }

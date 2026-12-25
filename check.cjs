@@ -12,8 +12,14 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict')
  readable:new ReadableStream({start(x){c=x}}),
  writable:new WritableStream({write(a){
  window.sent.push([...a])
- const id=a[2],v=a[5]===3?777:2048+id*50
- const b=[255,255,id,4,0,v&255,v>>8]
+ const id=a[2],addr=a[5],n=a[4]===3?0:a[6]
+ const r=window['servo'+id]??={3:777,9:0,11:4095,33:0,40:0,42:1000,56:2048+id*50}
+ if(!n){
+  if(addr===41)r[42]=a[7]+256*a[8]
+  if(addr===40)r[40]=a[6]
+  if(r[40])r[56]=r[42]
+ }
+ const v=r[addr],b=[255,255,id,n+2,0,...[v&255,v>>8].slice(0,n)]
  b.push(~b.slice(2).reduce((a,b)=>a+b)&255)
  for(const x of b)c.enqueue(Uint8Array.of(x))
  }})}
@@ -35,11 +41,24 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict')
  await page.waitForFunction(()=>document.querySelector('#mode').textContent.includes('Trực tiếp'))
  assert.equal(await inputs.last().inputValue(),'26.4')
  assert.ok(await inputs.first().isDisabled())
+ assert.ok(await page.evaluate(()=>sent.every(x=>x[4]===2&&[3,56].includes(x[5]))))
+ page.on('dialog',d=>d.accept())
+ await page.click('#unlock')
+ await page.selectOption('#axis','5')
+ await page.click('[data-action=hold]')
+ await page.waitForFunction(()=>document.querySelector('#result').textContent.includes('Đã bật giữ'))
+ await page.click('[data-action=plus]')
+ await page.waitForFunction(()=>document.querySelectorAll('article input[type=number]')[5].value==='28.4')
+ await page.click('[data-action=release]')
+ await page.waitForFunction(()=>document.querySelector('#result').textContent.includes('Đã thả'))
+ await page.click('#unlock')
+ assert.ok(await page.isHidden('#panel'))
+ assert.deepEqual(await page.evaluate(()=>sent.filter(x=>x[4]===3).map(x=>[x[2],x[5],x[6]])),[[6,41,50],[6,40,1],[6,41,50],[6,40,0]])
  await page.click('#connect')
  await page.waitForFunction(()=>window.closedPort)
- assert.ok(await page.evaluate(()=>sent.every(x=>x[4]===2&&[3,56].includes(x[5]))))
+ assert.ok(await page.isHidden('#drive'))
  await page.setViewportSize({width:390,height:820})
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=390))
- console.log('OK Chrome: six inputs, reset, fragmented COM, lock, release, mobile width')
+ console.log('OK Chrome: six inputs, read-only default, hold, step ID 6, release, lock, disconnect, mobile width')
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})
