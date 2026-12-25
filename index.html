@@ -7,16 +7,15 @@
 <footer>Kéo để xoay · Cuộn để thu phóng</footer></section>
 <aside>
 <div id="drive" hidden>
-<button id="unlock">Mở khóa điều khiển tay thật</button>
-<div id="panel" hidden>
-<select id="axis" aria-label="Khớp điều khiển"></select>
-<div class="row"><button data-action="minus">−2°</button><button data-action="plus">+2°</button>
-<button data-action="hold">Bật giữ</button><button data-action="release">Thả</button></div>
-<p>Đỡ tay trước khi bật giữ hoặc thả. Khóa và ngắt COM không dừng động cơ.</p>
-</div>
+<div class="row"><button id="manual">Thủ công · Thả 6</button><button id="driveOn">Điều khiển · Giữ 6</button></div>
+<button id="pause" hidden>Dừng gửi đích mới</button>
 <output id="result" role="status"></output>
+<details id="calibration" open><summary>Đồng bộ theo vị trí cực đại</summary>
+<p>Đỡ tay và lấy từng mốc riêng nếu các khớp vướng nhau. Không ép khớp. Số hiển thị là tick hiện tại / mốc. Đảo nếu góc đo đi ngược. Chỉ lưu trong phiên COM.</p>
+<strong id="problem"></strong>
+<div id="cal"></div><button id="capture">Lấy cả 6 mốc hiện tại</button></details>
 </div>
 <div class="row"><h2>Góc khớp</h2><button id="reset">Về 0°</button></div>
-<div id="joints"></div><details><summary>Hiệu chuẩn COM</summary><p>Đặt mốc encoder ứng với 0° và đảo chiều nếu cần. Mặc định 2048 là giả định. Các thay đổi chỉ áp dụng trong phiên này.</p><div id="cal"></div><button id="capture">Lấy mẫu hiện tại làm 0°</button></details>
+<div id="joints"></div>
 <p id="status" role="status">Chỉ đọc từ tay thật · STS3215 · 1 Mbps</p></aside></main>
 <script type="module" src="app.mjs"></script></html>

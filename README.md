@@ -15,25 +15,37 @@ npm start
 
 Chạy Start.cmd trên Windows với Node.js 22 và npm. Nếu máy chủ đang chạy, mở http://127.0.0.1:8040 bằng Chrome hoặc Edge desktop. Nếu mở trang quá sớm, tải lại sau khi thấy URL trong cửa sổ lệnh. Đóng máy chủ bằng Ctrl+C. Lần cài lại cần mạng cho npm ci. Mô hình và Three.js được phục vụ tại máy.
 
-## Dùng thử
+## Chọn chế độ
 
-1. Nhập độ rồi nhấn Enter hoặc kéo thanh trượt. Giới hạn lấy từ URDF. Chuột trái xoay, chuột phải dịch, cuộn để zoom. Về 0° chỉ đặt lại mô hình.
-2. Đóng các chương trình đang giữ cổng COM. Chọn đúng cổng của bộ điều khiển STS3215 trong hộp thoại trình duyệt. Ứng dụng dùng 1 Mbps, kiểm tra model 777 trên ID 1–6 và bắt đầu ở chế độ chỉ đọc.
-3. Khi đủ 6 ID, góc hiển thị theo thứ tự xoay đế, nâng vai, khuỷu, gập cổ tay, xoay cổ tay, kẹp. Đây là ánh xạ dự kiến. Xác nhận đúng thứ tự cơ khí của tay. Mở Hiệu chuẩn COM để xem tick và nhập mốc từng khớp. Chỉ lấy mẫu hiện tại làm 0° khi tư thế thực đã khớp hình 0° của URDF. Đảo riêng khớp hiển thị ngược. Mốc không lưu qua lần tải trang. Nếu báo chạm giới hạn, so lại offset, chiều và loại tay.
-4. Ngắt COM để quay về nhập tay. Nếu mất phản hồi, kiểm tra trạng thái thực của tay, nguồn, cổng và ID trước khi chọn lại.
+- **Mô phỏng** khi chưa có COM. Kéo thanh trượt, nhập góc, xoay hoặc thu phóng mô hình. Về 0° chỉ dùng ở chế độ này.
+- **Chỉ đọc** ngay sau khi chọn cổng COM. Đóng ứng dụng khác đang giữ cổng. Trình duyệt đọc STS3215, model 777, ID 1–6 ở 1 Mbps. Kết nối không tự thay đổi torque.
+- **Thủ công · Thả 6** tắt torque lần lượt trên cả sáu ID sau khi xác nhận. Đỡ tay và tải trước khi chuyển để tránh rơi. Mô hình bám theo số đo thực.
+- **Điều khiển · Giữ 6** đặt đích tại vị trí đang đo và bật giữ sáu khớp sau khi xác nhận. Ứng dụng đọc lại torque từng ID trước khi mở các ô điều khiển. Không tự chạy tới mốc hiệu chuẩn.
 
-## Điều khiển tay thật
+**Đã thử bằng COM giả lập, chưa nghiệm thu trên tay thật.** Giữ vùng chuyển động trống, tránh điểm kẹp và chuẩn bị cách ngắt nguồn. Không có tính toán va chạm hay lực kẹp. Thay đổi torque tuần tự có thể dừng giữa chừng nếu lỗi. Hãy kiểm tra từng khớp khi có cảnh báo hoặc mất kết nối.
 
-**Phần ghi mới được kiểm thử bằng COM giả lập. Khóa gửi lệnh và ngắt COM không dừng chuyển động đã gửi, không tắt torque và không thay thế dừng khẩn cấp.** Giữ vùng chuyển động trống, tránh điểm kẹp, chuẩn bị cách cắt nguồn và đỡ tải để tay không rơi khi mất lực giữ.
+## Đồng bộ theo cực đại
 
-1. Kiểm tra đúng ID, chiều và mốc khi còn ở chế độ chỉ đọc. Chọn **Mở khóa điều khiển tay thật**, xác nhận và chọn ID. Hiệu chuẩn bị khóa trong lúc điều khiển.
-2. Nếu khớp đang thả, đỡ và giữ yên khớp trước khi chọn **Bật giữ**. Ứng dụng đặt đích tại vị trí hiện tại, đọc lại đích và kiểm tra độ dịch chuyển trước khi bật torque.
-3. Bấm **−2°** hoặc **+2°** một lần để gửi một bước 23 tick (khoảng 2,02°) theo chiều đã hiệu chuẩn. Chờ khớp tới đích rồi bấm tiếp. Mô hình hiển thị số đo phản hồi. Thông báo ghi đích chỉ xác nhận thanh ghi. Các thanh trượt và nút Về 0° chỉ dùng khi mô phỏng.
-4. Đỡ tải trước khi chọn **Thả** nếu cần tắt torque của ID đang chọn. Bấm **Khóa gửi lệnh** để trở về chỉ đọc. Ẩn trang cũng khóa lệnh mới.
+1. Vào Thủ công và đỡ tay. Trong mục Đồng bộ, đưa từng khớp tới mốc tương ứng rồi nhấn **Lấy** ở dòng đó. Có thể đưa khớp về lại tư thế thuận tiện trước khi lấy mốc kế tiếp. Chỉ dùng **Lấy cả 6 mốc hiện tại** nếu các mốc cùng đạt được mà không vướng. Không ép vào chặn cơ khí.
+2. Kiểm tra góc đo khi di chuyển từng khớp khỏi mốc. Nếu chiều sai, chọn **Đảo** tại ID đó. Xác nhận đúng khớp, chiều và khoảng trống trước khi vào Điều khiển. Mốc chỉ lưu trong phiên COM. Trước khi lấy mốc, 2048 tick là giá trị tạm cho 0°.
+3. Hệ số quy đổi giả định một vòng là 4096 tick. Một mốc xác định offset, không tự đo tỷ số truyền, chiều motor hay hành trình an toàn. Phạm vi điều khiển còn bị giới hạn bởi thanh ghi servo và miền 0–4095, không quấn qua điểm 0.
 
-Mỗi lệnh kiểm tra model và chế độ vị trí. Bước dịch kiểm tra torque, vị trí, giới hạn servo và URDF. Lệnh vị trí dùng gia tốc 50, tốc độ 100 theo giá trị thanh ghi. Không tự thử lại nếu mất xác nhận ghi. Không có phát đồng thời sáu trục hay kiểm tra va chạm.
+| ID | Tư thế lấy mốc | Góc URDF xấp xỉ |
+|---|---|---:|
+| 1 | Xoay đế hết chiều kim đồng hồ, nhìn từ trên | +110° |
+| 2 | Gập vai xuống tối đa | +100° |
+| 3 | Gập khuỷu tối đa | +96,8° |
+| 4 | Ngửa cổ tay lên tối đa | −95° |
+| 5 | Xoay cổ tay hết chiều kim đồng hồ, nhìn từ kẹp về cánh tay | +162,8° |
+| 6 | Mở kẹp tối đa | +100° |
 
-Mô phỏng động học, không có động lực học, va chạm hay lực kẹp. Chưa xác nhận tay thật, độ trễ, sai số, chiều và điểm 0. Gói cùng ID không có số thứ tự. Mỗi lần chỉ có một truy vấn, dừng phiên khi timeout. Các ID đọc lần lượt nên mẫu có độ lệch thời gian.
+## Điều khiển liên tục
+
+Kéo thanh trượt để thay đổi đích trong lúc kéo. Nhập số sẽ gửi sau 400 ms ngừng gõ hoặc ngay khi nhấn Enter hay rời ô. Mô hình hiển thị góc yêu cầu, số màu xanh là góc đo. Mỗi khớp chỉ giữ đích mới nhất. Các khớp được phục vụ luân phiên, không phát đồng thời.
+
+Vòng đọc có chu kỳ tối thiểu khoảng 40 ms. Mỗi lần ghi giới hạn đích cách số đo tối đa 48 tick, tốc độ thanh ghi 300. Khi đích xa, ứng dụng tiếp tục cập nhật tới khi sai số không quá 2 tick. Độ trễ thực phụ thuộc thiết bị. Nếu không tiến gần đích trong 1,2 giây, ứng dụng dừng gửi. Không tự thử lại khi mất xác nhận ghi.
+
+**Dừng gửi đích mới**, ẩn trang hoặc ngắt COM không hủy đích đã ghi, không thả torque và không thay thế dừng khẩn cấp. Để thả, đỡ tay rồi chọn Thủ công khi còn kết nối.
 
 ## Kiểm thử
 

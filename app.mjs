@@ -1,7 +1,7 @@
 import * as T from 'three'
 import {STLLoader} from 'three/addons/loaders/STLLoader.js'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
-import {angle,mirror} from './bus.mjs'
+import {angle,mirror,origin,reference,targetOf} from './bus.mjs'
 const $=id=>document.getElementById(id)
 const names=['Xoay đế','Nâng vai','Gập khuỷu','Gập cổ tay','Xoay cổ tay','Kẹp']
 const keys=['shoulder_pan','shoulder_lift','elbow_flex','wrist_flex','wrist_roll','gripper']
@@ -67,108 +67,173 @@ async function init(){
  }
  await Promise.all(pending)
  scene.add(links.base_link)
- let frame,session,last
+ let frame,session,last,stamp=0,mode='read',transition,epoch=0
+ const targets=new Map()
+ const descriptions=['Đế ↻ từ trên','Vai gập xuống','Khuỷu gấp','Cổ tay ngửa','Cổ tay ↻ từ kẹp','Kẹp mở']
+ const driving=()=>mode==='hold'&&!transition
+ const message=text=>$('result').textContent=text
  const rows=keys.map((key,i)=>{
   const {min,max,child,axis}=joints[key]
-  const el=document.createElement('article'),cal=document.createElement('label')
-  el.innerHTML='<div class="axis"><small>0'+(i+1)+'</small>'+names[i]+'<input type="number">°</div><input type="range">'
-  cal.innerHTML='ID '+(i+1)+' <output>—</output><input type="number" min="0" max="4095" value="2048"><input type="checkbox">Đảo'
+  const el=document.createElement('article'),cal=document.createElement('div')
+  el.innerHTML='<div class="axis"><small>0'+(i+1)+'</small>'+names[i]+'<output></output><input type="number">°</div><input type="range">'
+  cal.innerHTML='<span>'+(i+1)+' '+descriptions[i]+'</span><output></output><label><input type="checkbox">Đảo</label><button>Lấy</button>'
   $('joints').append(el);$('cal').append(cal)
-  const [n,s]=el.querySelectorAll('input'),[z,d]=cal.querySelectorAll('input')
-  function set(value,editing=false){
-   const a=Math.max(min,Math.min(max,value))
-   s.value=a.toFixed(1)
-   if(!editing)n.value=a.toFixed(1)
-   child.quaternion.setFromAxisAngle(axis,a*Math.PI/180)
-   return Math.abs(a-value)>.01
-  }
+  const [n,s]=el.querySelectorAll('input'),d=cal.querySelector('input'),capture=cal.querySelector('button')
+  const ref=reference(i,min,max)
+  const row={n,s,d,capture,min,max,ref,out:cal.querySelector('output'),actual:el.querySelector('output'),anchor:null,
+   get sign(){return d.checked?-1:1},
+   get zero(){return this.anchor===null?2048:origin(this.anchor,ref,this.sign)},
+   set(value,editing=false){
+    const a=Math.max(min,Math.min(max,value))
+    s.value=a.toFixed(1)
+    if(!editing)n.value=Number(s.value).toFixed(1)
+    child.quaternion.setFromAxisAngle(axis,a*Math.PI/180)
+   }}
+  capture.setAttribute('aria-label','Lấy mốc '+names[i])
+  capture.onclick=()=>record([i])
+  d.onchange=()=>{if(frame){apply();refresh()}}
   for(const input of [n,s]){
-   Object.assign(input,{min:Math.ceil(min*10)/10,max:Math.floor(max*10)/10,step:.1})
+   Object.assign(input,{min:min.toFixed(1),max:max.toFixed(1),step:.1})
    input.setAttribute('aria-label',names[i]+(input===n?' (độ)':''))
-   input.oninput=()=>{if(input.value!==''){set(+input.value,input===n);draw()}}
-   input.onchange=()=>{set(+input.value);draw()}
-   input.onkeydown=e=>{if(e.key==='Enter')input.blur()}
   }
-  z.onchange=d.onchange=()=>{z.value=Math.max(0,Math.min(4095,Math.round(+z.value)));if(frame)apply()}
-  set(0)
-  return {set,n,s,z,d,min,max,out:cal.querySelector('output')}
+  function submit(value){
+   clearTimeout(row.timer)
+   if(frame&&!driving())return
+   if(!Number.isFinite(value)||value<+n.min||value>+n.max){
+    if(frame)message('ID '+(i+1)+' · Nhập '+n.min+' đến '+n.max+'°')
+    return
+   }
+   if(!frame){row.set(value);draw();return}
+   const deg=value===+n.min?min:value===+n.max?max:value
+   const cmd={action:'track',id:i+1,min,max,deg,sign:row.sign,zero:row.zero}
+   targets.delete(i)
+   try{targetOf(cmd)}catch(e){row.set(angle(frame[i],row.zero,row.sign));draw();message(e.message);return}
+   row.set(deg);draw()
+   targets.set(i,{...cmd,best:Infinity,progress:performance.now()})
+   message('ID '+(i+1)+' · Đích '+value.toFixed(1)+'°')
+  }
+  s.oninput=()=>submit(+s.value)
+  n.oninput=()=>{
+   clearTimeout(row.timer)
+   if(!frame){if(n.value!==''){row.set(+n.value,true);draw()}return}
+   if(!driving())return
+   targets.delete(i)
+   const version=epoch
+   row.timer=setTimeout(()=>{if(version===epoch&&driving()&&n.value!=='')submit(+n.value)},400)
+  }
+  n.onchange=()=>{
+   if(!frame){row.set(+n.value);draw()}
+   else if(n.value!=='')submit(+n.value)
+   else n.value=Number(s.value).toFixed(1)
+  }
+  n.onkeydown=e=>{if(e.key==='Enter')n.blur()}
+  row.set(0)
+  return row
  })
- let armed=false,pendingCommand=null,epoch=0,busy=false
- const buttons=[...document.querySelectorAll('[data-action]')]
- names.forEach((name,i)=>$('axis').add(new Option('ID '+(i+1)+' · '+name,i)))
+ function record(indices){
+  if(!frame||driving()||transition)return
+  if(performance.now()-stamp>350)return message('Mẫu đã cũ. Chờ dữ liệu mới rồi lấy lại mốc.')
+  for(const i of indices)rows[i].anchor=frame[i]
+  apply();refresh()
+  message('Đã lấy '+rows.filter(r=>r.anchor!==null).length+'/6 mốc. Kiểm tra chiều và góc đo.')
+ }
+ $('capture').onclick=()=>record(rows.map((_,i)=>i))
  function refresh(){
+  const active=driving(),busy=!!transition
   $('drive').hidden=!frame
-  $('drive').classList.toggle('active',armed)
-  $('panel').hidden=!armed
-  $('unlock').textContent=armed?'Khóa gửi lệnh':'Mở khóa điều khiển tay thật'
-  $('unlock').disabled=busy&&!armed
-  $('axis').disabled=busy
-  for(const b of buttons)b.disabled=!armed||busy
-  for(const r of rows)r.z.disabled=r.d.disabled=armed||busy
-  $('capture').disabled=!frame||armed||busy
- }
- function disarm(msg){
-  epoch++
-  armed=false
-  if(pendingCommand){pendingCommand=null;busy=false}
-  $('result').textContent=msg
-  refresh()
- }
- $('unlock').onclick=()=>{
-   if(armed)return disarm('Đã khóa lệnh mới. Kiểm tra torque trên tay thật.')
-  if(!frame||busy||!session||session.signal.aborted)return
-  if(!confirm('Tay thật có thể chuyển động. Đã kiểm tra ID, mốc 0°, chiều quay, khoảng trống và có thể ngắt nguồn khi cần?'))return
-  armed=true
-  $('result').textContent='Chọn đúng ID trước khi gửi.'
-  refresh()
- }
- document.addEventListener('visibilitychange',()=>{if(document.hidden)disarm('Đã khóa khi ẩn trang.')})
- window.addEventListener('pagehide',()=>disarm('Đã khóa.'))
- for(const b of buttons){
-  b.onkeydown=e=>{if(e.repeat)e.preventDefault()}
-  b.onclick=()=>{
-   if(!armed||busy||!frame||document.hidden)return
-   const i=+$('axis').value,id=i+1,action=b.dataset.action
-   const {min,max,z,d}=rows[i],stamp=epoch
-   if(['release','hold'].includes(action)&&!confirm('ID '+id+' · '+names[i]+' — '+b.textContent+'? Đỡ tay để tránh rơi hoặc giật.'))return
-   const expires=performance.now()+600
-   busy=true
-   $('result').textContent='Đang kiểm tra ID '+id+'…'
-   pendingCommand={id,action,min,max,zero:+z.value,sign:d.checked?-1:1,
-    valid:()=>armed&&stamp===epoch&&!document.hidden&&!session?.signal.aborted&&performance.now()<expires,
-    done(msg,failed){
-     busy=false
-     const info='ID '+id+' · '+msg
-     if(failed||stamp!==epoch)disarm('Đã khóa. '+info)
-     else{$('result').textContent=info;refresh()}
-    }}
-   refresh()
+  $('drive').classList.toggle('active',active)
+  $('manual').disabled=busy
+  const invalid=rows.filter(r=>r.anchor!==null&&(r.zero<0||r.zero>4095))
+  $('driveOn').disabled=busy||active||invalid.length>0||rows.some(r=>r.anchor===null)
+  $('problem').textContent=invalid.length?'Kiểm tra mốc hoặc Đảo tại ID '+invalid.map(r=>rows.indexOf(r)+1).join(', '):''
+  $('pause').hidden=!active
+  $('capture').disabled=busy||active
+  $('reset').disabled=!!session
+  for(const r of rows){
+   r.d.disabled=r.capture.disabled=busy||active
+   r.n.disabled=r.s.disabled=!!session&&!active
   }
  }
- function apply(){
+ function cancel(){
+  epoch++;targets.clear()
+  for(const r of rows)clearTimeout(r.timer)
+ }
+ function pause(text){
+  cancel();transition=null;mode='read'
+  message(text);refresh()
+  if(frame)apply()
+ }
+ $('pause').onclick=()=>pause('Đã dừng gửi. Đích đã ghi và torque vẫn có hiệu lực.')
+ function change(action){
+  if(!frame||transition||document.hidden)return
+  const hold=action==='hold'
+  cancel()
+  if(!confirm(hold?'Giữ cả 6 khớp tại vị trí hiện tại? Đỡ tay, kiểm tra mốc, chiều và khoảng trống. Sau đó kéo thanh trượt sẽ chạy tay thật.':'Thả toàn bộ 6 khớp? Đỡ tay và tải trước khi tiếp tục để tránh rơi.'))return
+  const version=epoch,until=performance.now()+4000
+  mode='read'
+  message(hold?'Đang bật giữ từng ID…':'Đang thả từng ID…')
+  transition={action,valid:()=>version===epoch&&!document.hidden&&performance.now()<until,
+   done(info,failed){
+    if(version!==epoch)return
+    if(failed)return pause(info)
+    transition=null;mode=action
+    $('calibration').open=!hold
+    message(info+(hold?' · Kéo thanh trượt hoặc nhập góc. Số xanh là góc đo.':' · Di chuyển bằng tay.'))
+    refresh();apply(true)
+   }}
+  refresh()
+ }
+ $('manual').onclick=()=>change('release')
+ $('driveOn').onclick=()=>change('hold')
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)pause('Đã ẩn trang. Kiểm tra torque và trạng thái thực.')})
+ window.addEventListener('pagehide',()=>pause('Đã dừng gửi.'))
+ function take(){
+  if(transition)return transition
+  if(!driving()||!targets.size)return
+  const [i,cmd]=targets.entries().next().value
+  const version=epoch
+  const current=()=>version===epoch&&targets.get(i)===cmd&&driving()&&!document.hidden
+  if(performance.now()-cmd.progress>1200){
+   pause('ID '+cmd.id+' chưa tiến tới đích. Dừng gửi, kiểm tra tay thật.')
+   return
+  }
+  return {...cmd,valid:()=>current()&&performance.now()-stamp<350,
+   done(info,failed){
+    if(!current())return
+    if(failed)return pause('Dừng gửi · '+info)
+    if(!info)return
+    targets.delete(i)
+    const distance=Math.abs(info.dest-info.pos)
+    if(distance<=2){message('ID '+cmd.id+' · Đã tới đích');return}
+    if(distance<cmd.best){cmd.best=distance;cmd.progress=performance.now()}
+    targets.set(i,cmd)
+   }}
+ }
+ function apply(force=false){
   const clipped=[]
-  rows.forEach(({set,z,d,out},i)=>{
-   out.value=frame[i]
-   if(set(angle(frame[i],+z.value,d.checked?-1:1)))clipped.push(i+1)
+  rows.forEach((r,i)=>{
+   const value=angle(frame[i],r.zero,r.sign)
+   r.out.textContent=frame[i]+' / '+(r.anchor??'—')
+   r.actual.textContent=driving()?value.toFixed(1)+'°':''
+   if(!driving()||force)r.set(value)
+   if(value<r.min-.09||value>r.max+.09)clipped.push(i+1)
   })
-  $('status').textContent=(armed?'Điều khiển':'Chỉ đọc')+' · '+last.toFixed(0)+' ms / 6 ID · '+(clipped.length?'Chạm giới hạn URDF tại ID '+clipped.join(', '):'Kiểm tra mốc và chiều quay trước khi so khớp.')
+  $('mode').textContent='Trực tiếp · '+(driving()?'Điều khiển':mode==='release'?'Thủ công':'Chỉ đọc')
+  $('status').textContent=last.toFixed(0)+' ms / 6 ID · '+(clipped.length?'Ngoài URDF tại ID '+clipped.join(', '):'Ngắt COM không thả torque hay hủy đích đã ghi.')
   draw()
  }
- $('capture').disabled=true
- $('capture').onclick=()=>{if(frame){rows.forEach((r,i)=>r.z.value=frame[i]);apply()}}
  $('reset').onclick=()=>{rows.forEach(r=>r.set(0));draw()}
  function lock(on){
-  for(const r of rows)r.s.disabled=r.n.disabled=on
-  $('reset').disabled=on
   $('connect').textContent=on?'Ngắt COM':'Chọn cổng COM'
-  $('mode').textContent=on?'Đang kiểm tra 6 ID':'Nhập thủ công'
+  $('mode').textContent=on?'Đang kiểm tra 6 ID':'Mô phỏng'
+  refresh()
  }
  lock(false);draw()
  const btn=$('connect')
  if(!navigator.serial){$('status').textContent='Mở bằng Chrome hoặc Edge trên máy tính để chọn COM.';return}
  btn.disabled=false
  btn.onclick=async()=>{
-  if(session){disarm('Đang ngắt COM');session.abort();btn.disabled=true;return}
+  if(session){pause('Đang ngắt COM');session.abort();btn.disabled=true;return}
   btn.disabled=true
   let port
   try{port=await navigator.serial.requestPort()}
@@ -178,18 +243,18 @@ async function init(){
   $('status').textContent='Đang đọc model và vị trí…'
   try{
    await mirror(port,session.signal,(values,ms)=>{
-    frame=values;last=ms
-    $('mode').textContent='Trực tiếp · COM'
+    frame=values;last=ms;stamp=performance.now()
     if($('drive').hidden)refresh()
     apply()
-   },()=>{const cmd=pendingCommand;pendingCommand=null;return cmd})
+   },take)
   }catch(e){$('status').textContent='Dừng COM · '+e.message}
   finally{
    if(session.signal.aborted)$('status').textContent='Đã ngắt COM. Kiểm tra tay thật và torque.'
    if(frame)$('status').textContent+=' Mô hình hiển thị mẫu cuối, không còn đồng bộ.'
    frame=null;session=null;lock(false);btn.disabled=false
-   busy=false;disarm('')
-   rows.forEach(r=>r.out.value='—')
+   rows.forEach(r=>{r.anchor=null;r.d.checked=false;r.out.value='—';r.actual.textContent=''})
+   $('calibration').open=true
+   pause('')
   }
  }
 }

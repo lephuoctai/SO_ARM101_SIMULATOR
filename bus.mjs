@@ -19,52 +19,77 @@ export function decode(a,id,size=2){
   return v
  }
 }
-export const angle=(raw,zero,sign)=>sign*((raw-zero+6144)%4096-2048)*360/4096
-export async function control(cmd,read,send){
- const {id,action,zero,sign,min,max,valid}=cmd
- const check=()=>{if(!valid())throw Error('Lệnh hết hạn hoặc đã khóa')}
- check()
- if(!Number.isInteger(id)||id<1||id>6||!['hold','release','plus','minus'].includes(action))throw Error('Sai lệnh')
- if(await read(id,3)!==777||await read(id,33)!==0)throw Error('Sai model hoặc mode')
+const unit=360/4096
+// Single-turn coordinates. Never wrap a target across the encoder seam.
+export const angle=(raw,zero,sign)=>sign*(raw-zero)*unit
+export const reference=(i,min,max)=>i===3?min:max
+export const origin=(raw,deg,sign)=>raw-sign*deg/unit
+export function targetOf({zero,sign,min,max,deg}){
+ if(![min,max,deg,zero].every(Number.isFinite)||min>=max||deg<min||deg>max||
+    ![1,-1].includes(sign)||zero<0||zero>4095)throw Error('Kiểm tra góc, mốc và chiều')
+ const raw=Math.round(zero+sign*deg/unit)
+ if(raw<0||raw>4095)throw Error('Đích vượt miền encoder')
+ return raw
+}
+const ids=[1,2,3,4,5,6]
+async function inspect(id,read){
+ if(await read(id,3)!==777||await read(id,33)!==0)throw Error('Sai model hoặc mode ID '+id)
  const torque=await read(id,40)
- if(![0,1].includes(torque))throw Error('Torque không hợp lệ')
- async function write(addr,...bytes){
+ if(![0,1].includes(torque))throw Error('Torque không hợp lệ ID '+id)
+ return torque
+}
+async function state(id,read){
+ const lo=await read(id,9),hi=await read(id,11),pos=await read(id,56)
+ if(!(0<=lo&&lo<hi&&hi<=4095&&lo<=pos&&pos<=hi))throw Error('Giới hạn servo ID '+id)
+ return {lo,hi,pos}
+}
+export async function control(cmd,read,send){
+ const {id,action,valid}=cmd
+ function check(){if(!valid())throw Error('Đã hủy lệnh')}
+ async function put(i,addr,...bytes){
   check()
-  await send(packet(id,3,addr,...bytes))
+  await send(packet(i,3,addr,...bytes))
  }
- async function enable(value){
-  await write(40,value)
-  if(await read(id,40)!==value)throw Error('Không xác nhận được torque')
+ async function goal(i,target,speed){
+  await put(i,41,50,target&255,target>>8,0,0,speed&255,speed>>8)
+  if(await read(i,42)!==target)throw Error('Sai đích ID '+i)
  }
- if(action==='release'){
-  if(torque)await enable(0)
-  return 'Đã thả'
- }
- if(action==='hold'&&torque)return 'Đang giữ'
- if(action!=='hold'&&!torque)throw Error('Cần bật giữ trước')
- const lo=await read(id,9),hi=await read(id,11)
- const pos=await read(id,56)
- if(!(0<=lo&&lo<hi&&hi<=4095&&lo<=pos&&pos<=hi))throw Error('Giới hạn servo không hợp lệ')
- let target=pos
- if(action!=='hold'){
-  if(!Number.isInteger(zero)||zero<0||zero>4095||![1,-1].includes(sign)||
-     !Number.isFinite(min)||!Number.isFinite(max)||min>=max)throw Error('Sai hiệu chuẩn')
-  if(Math.abs(await read(id,42)-pos)>3)throw Error('Khớp chưa tới đích trước')
-  target+=sign*(action==='plus'?23:-23)
-  for(const raw of [pos,target]){
-   const deg=angle(raw,zero,sign)
-   if(raw<lo||raw>hi||deg<min||deg>max)throw Error('Vượt giới hạn khớp')
+ check()
+ if(action==='hold'||action==='release'){
+  const on=Number(action==='hold')
+  // Validate the whole bus before the first torque change.
+  for(const i of ids){
+   check()
+   await inspect(i,read)
+   if(on)await state(i,read)
   }
+  for(const i of ids){
+   check()
+   const torque=await inspect(i,read)
+   if(on){
+    const {pos}=await state(i,read)
+    if(Math.abs(await read(i,56)-pos)>3)throw Error('Giữ yên ID '+i)
+    await goal(i,pos,100)
+    if(Math.abs(await read(i,56)-pos)>3)throw Error('Khớp đã dịch chuyển ID '+i)
+   }
+   if(torque!==on)await put(i,40,on)
+   if(await read(i,40)!==on)throw Error('Sai torque ID '+i)
+  }
+  return on?'Giữ 6/6':'Thả 6/6'
  }
- if(Math.abs(await read(id,56)-pos)>3)throw Error('Khớp chưa đứng yên')
- await write(41,50,target&255,target>>8,0,0,100,0)
- if(await read(id,42)!==target)throw Error('Không xác nhận được đích')
- if(action==='hold'){
-  if(Math.abs(await read(id,56)-pos)>3)throw Error('Khớp đã dịch chuyển')
-  await enable(1)
-  return 'Đã bật giữ'
+ if(action!=='track'||!ids.includes(id))throw Error('Sai lệnh')
+ const dest=targetOf(cmd)
+ if(!await inspect(id,read))throw Error('Mất giữ ID '+id)
+ const {lo,hi,pos}=await state(id,read)
+ const measured=angle(pos,cmd.zero,cmd.sign)
+ if(dest<lo||dest>hi||measured<cmd.min-unit||measured>cmd.max+unit)throw Error('Vượt giới hạn ID '+id)
+ if(!valid())return null
+ const target=pos+Math.max(-48,Math.min(48,dest-pos))
+ if(await read(id,42)!==target){
+  if(!valid())return null
+  await goal(id,target,300)
  }
- return 'Đã ghi đích '+target+' tick'
+ return {dest,pos}
 }
 export async function mirror(port,signal,render,take=()=>null){
  let reader,writer,timer,opened=false,reason='Đã ngắt'
