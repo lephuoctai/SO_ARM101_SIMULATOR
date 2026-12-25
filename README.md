@@ -2,6 +2,12 @@
 
 Mô phỏng 3D tay robot SO-101 Follower bằng Three.js. Bạn có thể nhập góc mô phỏng, xem vị trí thực qua Web Serial và điều khiển từng khớp từ trình duyệt sau khi mở khóa.
 
+## Demo 1 · Tay thật → mô hình 3D
+
+[▶ Xem video chạy thực tế trên Google Photos](https://photos.app.goo.gl/auuuoScgRqLRcsBw6)
+
+Khi người dùng di chuyển cánh tay SO-101 bằng tay, mô hình 3D trên trình duyệt thay đổi tư thế theo chuyển động của robot. Ở chế độ **Thủ công**, ứng dụng đọc vị trí của 6 servo qua cổng COM để cập nhật mô hình.
+
 ![Giao diện mô phỏng SO-101](preview.png)
 
 ## Khởi động
